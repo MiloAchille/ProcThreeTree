@@ -117,8 +117,16 @@ test('trunk settings round-trip in Studio and invalidate the geometry cache', ()
     trunkSmooth: 0.5,
     deadStubs: { low: 0.68, high: 0.15, scale: 5 },
   })
-  assert.deepEqual(recipe.deadStubs, { low: 0.15, high: 0.68, scale: 3, amount: 0.5 })
-  assert.throws(() => rules({ ...oak, deadStubs: { scale: NaN } }))
+  assert.deepEqual(recipe.deadStubs, {
+    amount: 0.5,
+    low: 0.15,
+    high: 0.68,
+    length: 1,
+    thickness: 0.25,
+    taper: 0.5,
+    variation: 0.5,
+  })
+  assert.throws(() => rules({ ...oak, deadStubs: { length: NaN } }))
   const loaded = readProject(JSON.parse(JSON.stringify(plantProject(recipe))))
   for (const key of ['trunkNoise', 'trunkSmooth', 'trunkNoiseScale', 'deadStubs']) {
     assert.deepEqual(loaded[key], recipe[key])

@@ -2439,62 +2439,100 @@ function growBase(recipe) {
   // Sparse broken stubs on the trunk. Height band is full-trunk (can sit above
   // crown start beside live branches) and never replaces crown laterals.
   // Append after the crown and sketch to keep existing host IDs stable.
+  // Dedicated RNG so unseeded crowns keep their existing branch stream.
+  const tip = p.tipRadius ?? 0.027
   const stubs = p.deadStubs
   if (!drawnTrunk && !bush && !palm && stubs) {
     const amount = max(0, min(1, stubs.amount ?? 0))
     const bandLo = max(0, min(1, stubs.low ?? 0))
     const bandHi = max(bandLo, min(1, stubs.high ?? 1))
-    const stubScale = max(0.25, min(3, stubs.scale ?? 1))
+    const stubLength = max(0, min(1, stubs.length ?? stubs.scale ?? 0.35))
+    const thickness = max(0.05, min(1, stubs.thickness ?? 0.55))
+    const stubTaper = max(0, min(1, stubs.taper ?? 0.7))
+    const variation = max(0, min(1, stubs.variation ?? 0.35))
     if (amount > 0.001) {
       stubStart = grids.length / 3
       rng = random(p.seed + 7927)
       const stubRng = random(p.seed + 7919)
       const boleBot = max(0.03, bandLo * 0.98)
       const boleTop = max(boleBot + 0.01, min(0.98, bandHi * 0.98))
-      // Full density places 32 stubs before adding splinters.
+      // Mean of four trunk-ring verts — same sampling as junction().
+      const trunkSurfaceRadius = (t) => {
+        const fallback = taperRadius(p.radius, t, 0, tip)
+        if (!parent?.wood || !parent.path?.length) return fallback
+        const { path, sides, wood: trunkWood } = parent
+        const row = t * (path.length - 1)
+        const i = max(1, min(path.length - 2, Math.round(row)))
+        const ring = (s) =>
+          new V().fromArray(trunkWood.pos, 3 * (i * (sides + 1) + Math.round(s))).sub(path[i])
+        const samples = [0, sides / 4, sides / 2, (3 * sides) / 4].map((s) => ring(s).length())
+        const mean = samples.reduce((a, b) => a + b, 0) / 4
+        return Number.isFinite(mean) && mean > 1e-6 ? mean : fallback
+      }
+      // Amount maps to a clear count (~8 at mid, ~32 at full) so 100% is dense.
       const count = Math.max(1, Math.round(2 + amount * 30))
+      const segs = 12
+      const ringSides = rows === 3 ? 24 : 16
       for (let s = 0; s < count; s++) {
         const along = boleBot + (boleTop - boleBot) * ((s + 0.15 + stubRng() * 0.7) / count)
-        const start = at(trunk, along)
+        // Centerline origin so level-1 limb() can run the same junction collar as branches.
+        const origin = at(trunk, along)
         const ang = offset + s * 2.39996 + stubRng() * 1.1
-        const size = stubScale * (0.7 + 0.6 * stubRng())
-        // Wide length range + mixed pitch (up, level, drooping) so stubs do not
-        // read as a ring of identical upward sticks.
-        const reach = h * p.spread * size * (0.035 + 0.22 * stubRng() ** 1.35) * (1 - 0.22 * along)
+        const surfaceR = trunkSurfaceRadius(along)
+        const heightFactor = 1 - stubTaper * along
+        const jitter = 1 - variation * 0.5 + variation * stubRng()
+        const want = surfaceR * thickness * heightFactor * jitter
+        // Floor thin stubs above junction's 0.06·r gate; cap so the origin ring fits.
+        const rad = Math.min(Math.max(want, surfaceR * 0.07), childOriginCap(surfaceR))
+        // Rush in the trunk plane so junction's radial clearance always succeeds;
+        // pitch only on the short outer stump past the bark.
+        let tangent = up.clone()
+        if (parent?.path?.length) {
+          const { path } = parent
+          const row = along * (path.length - 1)
+          const i = max(1, min(path.length - 2, Math.round(row)))
+          tangent = path[i + 1].clone().sub(path[i - 1])
+          if (tangent.lengthSq() < 1e-12) tangent.copy(up)
+          else tangent.normalize()
+        }
+        const horizontal = radial(ang)
+        const radialDir = horizontal.addScaledVector(tangent, -horizontal.dot(tangent))
+        if (radialDir.lengthSq() < 1e-12) {
+          radialDir.set(1, 0, 0).addScaledVector(tangent, -tangent.x)
+          if (radialDir.lengthSq() < 1e-12) radialDir.set(0, 0, 1)
+        }
+        radialDir.normalize()
         const pitch = stubRng() * 2 - 1
-        const delta = radial(ang).multiplyScalar(reach * (0.72 + 0.45 * stubRng()))
-        delta.y =
-          reach *
-          (pitch < -0.25
+        const tipDir = radialDir.clone()
+        tipDir.y +=
+          pitch < -0.25
             ? -0.55 - 0.55 * stubRng()
             : pitch < 0.35
               ? -0.12 + 0.35 * stubRng()
-              : 0.25 + 0.7 * stubRng())
-        const want = p.radius * size * (0.12 + 0.26 * (1 - along)) * (0.55 + 0.55 * stubRng())
-        const rad = Math.min(want, childOriginCap(taperRadius(p.radius, along, 0)))
-        const arch = -0.08 + 0.22 * stubRng()
-        const stub = limb(start, delta, rad, 5, 6, 1, arch, 0.45 + 0.2 * stubRng())
-        if (stubRng() < 0.72) {
-          const shards = 1 + Math.floor(stubRng() * 2)
-          for (let j = 0; j < shards; j++) {
-            const shard = delta
-              .clone()
-              .normalize()
-              .multiplyScalar(rad * (0.55 + 1.8 * stubRng()))
-              .addScaledVector(radial(ang + j * 1.7 + stubRng()), rad * (0.25 + 0.45 * stubRng()))
-            shard.y += rad * (stubRng() * 2 - 1)
-            limb(
-              at(stub, 0.88 + 0.1 * stubRng()),
-              shard,
-              rad * (0.18 + 0.12 * stubRng()),
-              3,
-              4,
-              2,
-              0,
-              0.45,
+              : 0.25 + 0.7 * stubRng()
+        if (tipDir.lengthSq() < 1e-12) tipDir.copy(radialDir)
+        else tipDir.normalize()
+        const clear = surfaceR + 1.35 * rad
+        const protrude = surfaceR * (0.12 + 0.9 * stubLength) * (0.75 + 0.5 * stubRng())
+        const guide = []
+        for (let i = 0; i <= segs; i++) {
+          const t = i / segs
+          if (t <= 0.4) {
+            guide.push(origin.clone().addScaledVector(radialDir, (t / 0.4) * clear))
+          } else {
+            const u = (t - 0.4) / 0.6
+            guide.push(
+              origin
+                .clone()
+                .addScaledVector(radialDir, clear)
+                .addScaledVector(tipDir, u * protrude),
             )
           }
         }
+        const delta = guide[segs].clone().sub(origin)
+        // Keep a blunt broken tip instead of tapering to a sausage point.
+        const blunt = 0.48 + 0.18 * stubRng()
+        limb(origin, delta, rad, segs, ringSides, 1, 0, blunt, false, null, guide)
       }
     }
   }

@@ -3,7 +3,7 @@ import { Vector3 as V, MathUtils } from 'three'
 // Locate the first unobstructed ring of a scaffold branch. Work in the
 // transported trunk frame so the attachment also follows a leaning tree.
 export function junction(parent, t, points, radius) {
-  if (!(t > 0.05 && t < 0.97)) return
+  if (!(t > 0.03 && t < 0.98)) return
   const { path, sides, wood } = parent
   const row = t * (path.length - 1)
   const i = Math.max(1, Math.min(path.length - 2, Math.round(row)))
@@ -33,11 +33,11 @@ export function junction(parent, t, points, radius) {
     out.normalize()
     d.normalize()
     const sine = d.dot(out)
-    if (sine < 0.27) return
+    if (sine < 0.27) continue
     const rise = d.dot(tangent) / sine
     const pitch = path[i + 1].distanceTo(path[i - 1]) / 2
     const centre = row + (r * rise) / pitch
-    if (centre + (1.7 * radius) / (pitch * sine) >= path.length - 1) return
+    if (centre + (1.7 * radius) / (pitch * sine) >= path.length - 1) continue
     const angle = Math.atan2(out.dot(y), out.dot(x))
     const across = tangent.clone().cross(out)
     // Convert offsets around the limb into fractional trunk rows and columns.
